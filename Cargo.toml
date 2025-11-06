@@ -1,0 +1,36 @@
+[package]
+name = "spdfcore"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "spdfcore_ffi"
+crate-type = ["cdylib"]
+
+[[bin]]
+name = "spdfcore"
+path = "src/main.rs"
+
+[dependencies]
+# PDF Manipulation - Core libraries for merge/split/info
+lopdf = "0.38.0"
+
+# External tool integration
+which = "6.0"  # For finding external PDF tools
+
+# Data Handling - needed for metadata
+chrono = { version = "0.4", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+
+# Error Handling
+thiserror = "1.0"
+
+# FFI Support
+libc = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = 3

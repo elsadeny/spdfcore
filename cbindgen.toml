@@ -1,0 +1,65 @@
+# cbindgen configuration for spdfcore
+language = "C"
+
+# Header settings
+header = """/* spdfcore C Header
+ * Auto-generated with cbindgen
+ * 
+ * PDF processing library with split, merge, and manipulation capabilities
+ */
+
+#ifndef SPDFCORE_H
+#define SPDFCORE_H
+
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>"""
+
+trailer = """
+#endif /* SPDFCORE_H */"""
+
+# Include settings
+include_version = true
+namespaces = []
+
+# Function settings
+tab_width = 4
+line_length = 100
+
+# Type settings
+usize_is_size_t = true
+
+# Documentation
+documentation = true
+documentation_style = "doxy"
+
+# Parse settings
+include_guard = "SPDFCORE_H"
+
+# Output
+sys_includes = ["stdarg.h", "stdbool.h", "stdint.h", "stdlib.h"]
+includes = []
+
+[export]
+exclude = ["PdfError"]  # Exclude internal Rust types
+include = [
+    "spdfcore_init",
+    "spdfcore_cleanup", 
+    "spdfcore_version",
+    "pdf_get_page_count",
+    "pdf_get_file_size",
+    "pdf_validate",
+    "pdf_merge_files",
+    "pdf_split_by_pages",
+    "pdf_split_at_page",
+    "pdf_extract_page",
+    "free_c_string"
+]
+
+[enum]
+prefix_with_name = true
+
+[struct]
+derive_eq = false
+derive_neq = false
