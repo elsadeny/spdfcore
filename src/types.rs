@@ -2,7 +2,7 @@
 // Only contains types actually used by the FFI interface
 
 use std::os::raw::c_char;
-use crate::ffi::free_c_string;
+use std::ffi::CString;
 
 /// PDF metadata structure for C compatibility
 #[repr(C)]
@@ -33,6 +33,16 @@ impl Default for PdfMetadata {
             modification_date: 0,
             page_count: 0,
             file_size: 0,
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn free_c_string(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        unsafe {
+            // Take ownership and automatically free when dropped
+            let _ = CString::from_raw(ptr);
         }
     }
 }

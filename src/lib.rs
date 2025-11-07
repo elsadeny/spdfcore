@@ -1,3 +1,4 @@
+mod frb_generated; /* AUTO INJECTED BY flutter_rust_bridge. This line may not be accurate, and you can change it according to your needs. */
 // SmartPDF Rust FFI Library
 // Provides advanced PDF manipulation capabilities to Flutter applications
 
