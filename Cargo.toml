@@ -1,6 +1,6 @@
 [package]
 name = "spdfcore"
-version = "1.5.9"
+version = "1.7.3"
 edition = "2021"
 
 [lib]
@@ -14,15 +14,18 @@ lopdf = "0.38.0"
 
 flutter_rust_bridge = "=2.11.1"
 
+# Image processing for image to PDF conversion
+image = "0.25.8"
+
 # External tool integration
-which = "6.0"  # For finding external PDF tools
+which = "8.0.0"  # For finding external PDF tools
 
 # Data Handling - needed for metadata
 chrono = { version = "0.4", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }
 
 # Error Handling
-thiserror = "1.0"
+thiserror = "2.0.17"
 
 # FFI Support
 libc = "0.2"

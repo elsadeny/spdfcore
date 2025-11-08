@@ -48,3 +48,33 @@ pub fn split_at_page(input_file: String, split_page: i32, output_prefix: String)
     merge::split_at_page_internal(&input_file, split_page, &output_prefix)
         .map_err(|e| e.to_string())
 }
+
+#[frb]
+pub fn is_pdf_password_protected(file_path: String) -> Result<bool, String> {
+    core::is_pdf_password_protected(&file_path)
+        .map_err(|e| e.to_string())
+}
+
+#[frb]
+pub fn image_to_pdf(image_path: String, output_path: String) -> Result<(), String> {
+    core::image_to_pdf(&image_path, &output_path)
+        .map_err(|e| e.to_string())
+}
+
+#[frb]
+pub fn images_to_pdf(image_paths: Vec<String>, output_path: String) -> Result<(), String> {
+    core::images_to_pdf(&image_paths, &output_path)
+        .map_err(|e| e.to_string())
+}
+
+#[frb]
+pub fn unlock_pdf(input_file: String, password: String, output_file: String) -> Result<(), String> {
+    core::unlock_pdf(&input_file, &password, &output_file)
+        .map_err(|e| e.to_string())
+}
+
+#[frb]
+pub fn lock_pdf(input_file: String, password: String, output_file: String) -> Result<(), String> {
+    core::lock_pdf(&input_file, &password, &output_file)
+        .map_err(|e| e.to_string())
+}

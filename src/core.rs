@@ -4,6 +4,7 @@
 use crate::error::PdfError;
 use std::fs;
 use lopdf::{Document, Object, dictionary};
+use image::{DynamicImage, GenericImageView};
 
 /// Get the number of pages in a PDF
 pub fn get_page_count_internal(file_path: &str) -> Result<i32, PdfError> {
@@ -147,4 +148,188 @@ pub fn collect_references(obj: &Object, referenced: &mut std::collections::HashS
         }
         _ => {}
     }
+}
+
+/// Check if a PDF is password protected by attempting to load it
+pub fn is_pdf_password_protected(file_path: &str) -> Result<bool, PdfError> {
+    match Document::load(file_path) {
+        Ok(_) => Ok(false), // Successfully loaded without password
+        Err(e) => {
+            let error_msg = format!("{:?}", e);
+            if error_msg.contains("encrypted") || error_msg.contains("password") {
+                Ok(true)
+            } else {
+                Err(PdfError::IoError(format!("Failed to check PDF encryption: {}", e)))
+            }
+        }
+    }
+}
+
+/// Remove password protection from a PDF (placeholder)
+pub fn unlock_pdf(_input_path: &str, _password: &str, _output_path: &str) -> Result<(), PdfError> {
+    // lopdf doesn't support password operations directly
+    // For now, we'll return an error indicating this feature needs external tools
+    Err(PdfError::EncryptionError(
+        "PDF password removal requires external tools. This feature will be implemented in a future update.".to_string()
+    ))
+}
+
+/// Add password protection to a PDF
+pub fn lock_pdf(_input_path: &str, _password: &str, _output_path: &str) -> Result<(), PdfError> {
+    // lopdf doesn't support adding encryption directly
+    // For now, we'll return an error indicating this feature needs external tools
+    Err(PdfError::EncryptionError(
+        "PDF password protection requires external tools. This feature will be implemented in a future update.".to_string()
+    ))
+}
+
+/// Convert a single image to PDF
+pub fn image_to_pdf(image_path: &str, output_path: &str) -> Result<(), PdfError> {
+    // Load and decode the image
+    let img = image::open(image_path)
+        .map_err(|e| PdfError::IoError(format!("Failed to load image: {}", e)))?;
+    
+    convert_image_to_pdf(&img, output_path)
+}
+
+/// Convert multiple images to a single PDF
+pub fn images_to_pdf(image_paths: &[String], output_path: &str) -> Result<(), PdfError> {
+    if image_paths.is_empty() {
+        return Err(PdfError::InvalidParameter("No images provided".to_string()));
+    }
+    
+    // Create a new PDF document
+    let mut doc = Document::with_version("1.5");
+    let mut page_ids = Vec::new();
+    
+    for (index, image_path) in image_paths.iter().enumerate() {
+        // Load the image
+        let img = image::open(image_path)
+            .map_err(|e| PdfError::IoError(format!("Failed to load image {}: {}", image_path, e)))?;
+        
+        // Create a page for this image
+        let page_id = add_image_to_pdf(&mut doc, &img, index)?;
+        page_ids.push(page_id);
+    }
+    
+    // Create the page tree
+    create_pdf_page_tree(&mut doc, &page_ids)?;
+    
+    // Save the PDF
+    doc.save(output_path)
+        .map_err(|e| PdfError::IoError(format!("Failed to save PDF: {}", e)))?;
+    
+    Ok(())
+}
+
+/// Convert a single image to PDF (helper function)
+fn convert_image_to_pdf(img: &DynamicImage, output_path: &str) -> Result<(), PdfError> {
+    let mut doc = Document::with_version("1.5");
+    
+    // Add the image as a single page
+    let page_id = add_image_to_pdf(&mut doc, img, 0)?;
+    
+    // Create page tree with single page
+    create_pdf_page_tree(&mut doc, &[page_id])?;
+    
+    // Save the PDF
+    doc.save(output_path)
+        .map_err(|e| PdfError::IoError(format!("Failed to save PDF: {}", e)))?;
+    
+    Ok(())
+}
+
+/// Add an image to a PDF document as a page
+fn add_image_to_pdf(doc: &mut Document, img: &DynamicImage, page_index: usize) -> Result<(u32, u16), PdfError> {
+    let (width, height) = img.dimensions();
+    
+    // Convert image to RGB format and get raw bytes
+    let rgb_img = img.to_rgb8();
+    let image_data = rgb_img.as_raw();
+    
+    // Create image dictionary
+    let image_id = doc.new_object_id();
+    let image_dict = dictionary! {
+        "Type" => "XObject",
+        "Subtype" => "Image",
+        "Width" => width as i64,
+        "Height" => height as i64,
+        "ColorSpace" => "DeviceRGB",
+        "BitsPerComponent" => 8i64,
+        "Length" => image_data.len() as i64,
+    };
+    
+    // Create image stream
+    let image_stream = lopdf::Stream::new(image_dict, image_data.clone());
+    doc.objects.insert(image_id, Object::Stream(image_stream));
+    
+    // Create content stream for the page
+    let content = format!(
+        "q\n{} 0 0 {} 0 0 cm\n/Im{} Do\nQ",
+        width, height, page_index
+    );
+    
+    let content_id = doc.new_object_id();
+    let content_dict = dictionary! {
+        "Length" => content.len() as i64,
+    };
+    let content_stream = lopdf::Stream::new(content_dict, content.into_bytes());
+    doc.objects.insert(content_id, Object::Stream(content_stream));
+    
+    // Create resources dictionary
+    let resources_id = doc.new_object_id();
+    let resources_dict = dictionary! {
+        "XObject" => dictionary! {
+            format!("Im{}", page_index) => image_id,
+        },
+    };
+    doc.objects.insert(resources_id, Object::Dictionary(resources_dict));
+    
+    // Create page dictionary
+    let page_id = doc.new_object_id();
+    let page_dict = dictionary! {
+        "Type" => "Page",
+        "MediaBox" => vec![0.into(), 0.into(), width.into(), height.into()],
+        "Resources" => resources_id,
+        "Contents" => content_id,
+    };
+    doc.objects.insert(page_id, Object::Dictionary(page_dict));
+    
+    Ok(page_id)
+}
+
+/// Create a page tree for the PDF document
+fn create_pdf_page_tree(doc: &mut Document, page_ids: &[(u32, u16)]) -> Result<(), PdfError> {
+    // Update parent references for all pages
+    let pages_id = doc.new_object_id();
+    for &page_id in page_ids {
+        if let Some(Object::Dictionary(ref mut page_dict)) = doc.objects.get_mut(&page_id) {
+            page_dict.set("Parent", Object::Reference(pages_id));
+        }
+    }
+    
+    // Create Pages object
+    let page_refs: Vec<Object> = page_ids.iter()
+        .map(|&id| Object::Reference(id))
+        .collect();
+    
+    let pages_dict = dictionary! {
+        "Type" => "Pages",
+        "Count" => page_ids.len() as i64,
+        "Kids" => page_refs,
+    };
+    doc.objects.insert(pages_id, Object::Dictionary(pages_dict));
+    
+    // Create Catalog
+    let catalog_id = doc.new_object_id();
+    let catalog_dict = dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    };
+    doc.objects.insert(catalog_id, Object::Dictionary(catalog_dict));
+    
+    // Set root in trailer
+    doc.trailer.set("Root", Object::Reference(catalog_id));
+    
+    Ok(())
 }
