@@ -15,6 +15,26 @@ This directory contains build scripts for cross-platform compilation of spdfcore
 
 ## Quick Start
 
+### On Windows
+
+**Option 1: Use PowerShell (Recommended for Windows)**
+```powershell
+.\scripts\build-android.ps1
+```
+This automatically fixes line endings and sets up the environment.
+
+**Option 2: Use Git Bash**
+```bash
+bash scripts/build-android.sh
+```
+
+**Prerequisites for Windows:**
+- Git for Windows (includes Git Bash) OR Windows Subsystem for Linux (WSL)
+- Rust toolchain installed in the same environment
+- Android NDK (will auto-detect or set `ANDROID_NDK_HOME`)
+
+### On macOS/Linux
+
 1. **Initial Setup:**
    ```bash
    ./scripts/setup.sh
@@ -51,6 +71,33 @@ make all            # Build for all platforms
 - **`target/mac/`** - macOS binaries and universal library
 - **`target/ios/`** - iOS XCFramework and libraries
 - **`target/android/`** - Android libraries for all architectures
+
+## Common Issues
+
+### Windows: Line Ending Errors
+If you see errors like `$'\r': command not found`, the file has Windows line endings (CRLF).
+
+**Solutions:**
+- Use the PowerShell script: `.\scripts\build-android.ps1` (auto-fixes this)
+- Or manually convert: `dos2unix scripts/build-android.sh`
+- Or use Git Bash with: `bash scripts/build-android.sh`
+
+### Windows: Cargo Not Found in WSL
+Make sure Rust is installed in the same environment where you run the script:
+- **Git Bash**: Install Rust for Windows (rustup-init.exe from rustup.rs)
+- **WSL**: Install Rust inside WSL (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`)
+
+### Android NDK Not Found
+The script auto-detects NDK in common locations. If detection fails:
+```bash
+# Windows (PowerShell)
+$env:ANDROID_NDK_HOME = "C:\path\to\android-ndk"
+
+# macOS/Linux/WSL
+export ANDROID_NDK_HOME=/path/to/android-ndk
+```
+
+Download NDK from: https://developer.android.com/ndk/downloads
 
 ## Requirements
 

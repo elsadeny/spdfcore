@@ -1,9 +1,42 @@
 #!/bin/bash
 
 # Build script for Android (all architectures)
+# Works on macOS, Linux, and Windows (WSL/Git Bash)
+
+# Auto-fix line endings if running on Windows with CRLF
+if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "win32" ]]; then
+    # Running in Git Bash or similar on Windows
+    sed -i 's/\r$//' "$0" 2>/dev/null || true
+fi
+
 set -e
 
 echo "🤖 Building spdfcore for Android..."
+
+# Detect platform early
+PLATFORM=$(uname -s)
+echo "🖥️  Detected platform: $PLATFORM"
+
+case "$PLATFORM" in
+    MINGW*|MSYS*|CYGWIN*)
+        echo "📝 Running on Windows (Git Bash/MSYS)"
+        IS_WINDOWS=true
+        ;;
+    Linux*)
+        if grep -qi microsoft /proc/version 2>/dev/null; then
+            echo "📝 Running on Windows Subsystem for Linux (WSL)"
+            IS_WSL=true
+        else
+            echo "📝 Running on Linux"
+        fi
+        ;;
+    Darwin*)
+        echo "📝 Running on macOS"
+        ;;
+    *)
+        echo "📝 Running on unknown platform: $PLATFORM"
+        ;;
+esac
 
 # Colors for output
 RED='\033[0;31m'
@@ -16,18 +49,39 @@ NC='\033[0m' # No Color
 if [ -z "$ANDROID_NDK_HOME" ] && [ -z "$NDK_HOME" ]; then
     echo -e "${YELLOW}⚠️  ANDROID_NDK_HOME or NDK_HOME not set. Checking common locations...${NC}"
     
-    # Common NDK locations on macOS
-    POSSIBLE_NDKS=(
-        "$HOME/Library/Android/sdk/ndk-bundle"
-        "$HOME/Android/Sdk/ndk-bundle"
-        "/usr/local/android-ndk"
-        "/opt/android-ndk"
-        "$HOME/Library/Android/sdk/ndk"/*
-        "$HOME/Android/Sdk/ndk"/*
-    )
+    # Platform-specific NDK locations
+    if [ "$IS_WINDOWS" = true ]; then
+        # Git Bash on Windows - try Windows-style paths
+        POSSIBLE_NDKS=(
+            "$LOCALAPPDATA/Android/Sdk/ndk-bundle"
+            "$LOCALAPPDATA/Android/Sdk/ndk"/*
+            "/c/android-ndk-r27d"
+            "/d/android-ndk-r27d"
+        )
+    elif [ "$IS_WSL" = true ]; then
+        # WSL - check both Linux and Windows paths
+        POSSIBLE_NDKS=(
+            "$HOME/Android/Sdk/ndk-bundle"
+            "$HOME/Android/Sdk/ndk"/*
+            "/mnt/c/android-ndk-r27d"
+            "/mnt/d/android-ndk-r27d"
+            "/mnt/c/Users/*/AppData/Local/Android/Sdk/ndk"/*
+        )
+    else
+        # macOS and Linux
+        POSSIBLE_NDKS=(
+            "$HOME/Library/Android/sdk/ndk-bundle"
+            "$HOME/Library/Android/sdk/ndk"/*
+            "$HOME/Android/Sdk/ndk-bundle"
+            "$HOME/Android/Sdk/ndk"/*
+            "/usr/local/android-ndk"
+            "/opt/android-ndk"
+        )
+    fi
     
     for ndk_path in "${POSSIBLE_NDKS[@]}"; do
-        if [ -d "$ndk_path" ]; then
+        # Verify this is a valid NDK by checking for toolchains directory
+        if [ -d "$ndk_path" ] && [ -d "$ndk_path/toolchains" ]; then
             export ANDROID_NDK_HOME="$ndk_path"
             echo -e "${GREEN}✅ Found Android NDK at: $ndk_path${NC}"
             break
@@ -47,21 +101,51 @@ if [ -z "$ANDROID_NDK_HOME" ] && [ -z "$NDK_HOME" ]; then
     fi
 fi
 
-# Detect NDK architecture (Apple Silicon vs Intel Mac)
+# Detect NDK architecture and OS
+OS_NAME=$(uname -s)
 ARCH=$(uname -m)
-if [ "$ARCH" = "arm64" ]; then
-    NDK_ARCH="darwin-x86_64"  # NDK still uses x86_64 binaries even on Apple Silicon
-else
-    NDK_ARCH="darwin-x86_64"
-fi
+
+case "$OS_NAME" in
+    Darwin*)
+        NDK_ARCH="darwin-x86_64"
+        ;;
+    Linux*)
+        NDK_ARCH="linux-x86_64"
+        ;;
+    MINGW*|MSYS*|CYGWIN*)
+        NDK_ARCH="windows-x86_64"
+        ;;
+    *)
+        # Default to linux for WSL
+        NDK_ARCH="linux-x86_64"
+        ;;
+esac
+
+echo "Detected OS: $OS_NAME, Architecture: $ARCH, NDK toolchain: $NDK_ARCH"
 
 # Check if NDK toolchain exists
 TOOLCHAIN_PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$NDK_ARCH"
 if [ ! -d "$TOOLCHAIN_PATH" ]; then
-    echo -e "${RED}❌ Android NDK toolchain not found at: $TOOLCHAIN_PATH${NC}"
-    echo "Available toolchains:"
-    ls -la "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/" 2>/dev/null || echo "None found"
-    exit 1
+    echo -e "${YELLOW}⚠️  Android NDK toolchain not found at: $TOOLCHAIN_PATH${NC}"
+    echo "Searching for available toolchains..."
+    
+    # Try to auto-detect the correct toolchain
+    if [ -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt" ]; then
+        AVAILABLE_TOOLCHAINS=$(ls -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt"/*/ 2>/dev/null | head -1)
+        if [ -n "$AVAILABLE_TOOLCHAINS" ]; then
+            TOOLCHAIN_PATH="${AVAILABLE_TOOLCHAINS%/}"
+            echo -e "${GREEN}✅ Found toolchain at: $TOOLCHAIN_PATH${NC}"
+        else
+            echo -e "${RED}❌ No toolchains found in $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/${NC}"
+            echo "Available toolchains:"
+            ls -la "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/" 2>/dev/null || echo "None found"
+            exit 1
+        fi
+    else
+        echo -e "${RED}❌ Android NDK toolchain directory not found${NC}"
+        echo "Expected: $ANDROID_NDK_HOME/toolchains/llvm/prebuilt/"
+        exit 1
+    fi
 fi
 
 # Function to check if a target is installed
@@ -181,15 +265,15 @@ if [ "$targets_missing" = true ]; then
 fi
 
 # Set up environment variables for cross-compilation
-export CC_aarch64_linux_android="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android21-clang"
-export CC_armv7_linux_androideabi="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/armv7a-linux-androideabi21-clang"
-export CC_i686_linux_android="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/i686-linux-android21-clang"
-export CC_x86_64_linux_android="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/x86_64-linux-android21-clang"
+export CC_aarch64_linux_android="$TOOLCHAIN_PATH/bin/aarch64-linux-android21-clang"
+export CC_armv7_linux_androideabi="$TOOLCHAIN_PATH/bin/armv7a-linux-androideabi21-clang"
+export CC_i686_linux_android="$TOOLCHAIN_PATH/bin/i686-linux-android21-clang"
+export CC_x86_64_linux_android="$TOOLCHAIN_PATH/bin/x86_64-linux-android21-clang"
 
-export AR_aarch64_linux_android="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-ar"
-export AR_armv7_linux_androideabi="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-ar"
-export AR_i686_linux_android="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-ar"
-export AR_x86_64_linux_android="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-ar"
+export AR_aarch64_linux_android="$TOOLCHAIN_PATH/bin/llvm-ar"
+export AR_armv7_linux_androideabi="$TOOLCHAIN_PATH/bin/llvm-ar"
+export AR_i686_linux_android="$TOOLCHAIN_PATH/bin/llvm-ar"
+export AR_x86_64_linux_android="$TOOLCHAIN_PATH/bin/llvm-ar"
 
 # Create output directory
 OUTPUT_DIR="target/android"
